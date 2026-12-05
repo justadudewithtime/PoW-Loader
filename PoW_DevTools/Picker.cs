@@ -18,7 +18,7 @@ namespace PoWDevTools
     internal static class Picker
     {
         //Field kinds per console section, in the order its text fields are drawn
-        private static readonly Dictionary<string, PickKind[]> Sections = new Dictionary<string, PickKind[]>
+        internal static readonly Dictionary<string, PickKind[]> Sections = new Dictionary<string, PickKind[]>
         {
             { "DrawCharacterUpgradableProperty", new[] { PickKind.Character, PickKind.None } },
             { "DrawSkill", new[] { PickKind.Character, PickKind.Skill, PickKind.Skill, PickKind.Skill, PickKind.Skill, PickKind.None } },
@@ -288,7 +288,7 @@ namespace PoWDevTools
     {
         private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
         {
-            foreach (string name in new[] { "DrawCharacterUpgradableProperty", "DrawSkill", "DrawMantra", "DrawTrait", "DrawItem", "DrawReward", "DrawFlag" })
+            foreach (string name in Picker.Sections.Keys)
             {
                 yield return AccessTools.Method(typeof(CheatingConsole), name);
             }

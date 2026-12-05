@@ -23,7 +23,14 @@ namespace PoWDevTools
 
         public static bool Open;
         public static float PanelRight = 320f;
-        public static bool InBattle { get { return GameGlobal.IsInBattle; } }
+        public static bool InBattle
+        {
+            get
+            {
+                try { return GameGlobal.IsInBattle; }
+                catch { return false; }
+            }
+        }
 
         //A replay is running: its end is ours
         public static bool Replaying { get; private set; }

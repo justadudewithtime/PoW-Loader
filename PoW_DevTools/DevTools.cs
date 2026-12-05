@@ -35,21 +35,17 @@ namespace PoWDevTools
             BattleReplay.Update();
         }
 
-        private static bool GameGlobalIsInBattle()
-        {
-            try { return Heluo.Global.GameGlobal.IsInBattle; } catch { return false; }
-        }
-
         private void OnGUI()
         {
             _photo.OnGUI();
             _wardrobe.OnGUI();
             if (_photo.Active) return;
 
-            BattleReplay.DrawList(ConsolePanel.IsOpen(_console) && !BattleReplay.InBattle);
+            bool consoleUsable = ConsolePanel.IsOpen(_console) && !BattleReplay.InBattle;
+            BattleReplay.DrawList(consoleUsable);
 
             //The ID list of the console, drawn after the console so it stays on top
-            Picker.DrawList(ConsolePanel.IsOpen(_console) && !GameGlobalIsInBattle());
+            Picker.DrawList(consoleUsable);
         }
     }
 

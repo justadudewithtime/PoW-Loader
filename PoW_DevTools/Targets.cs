@@ -14,8 +14,6 @@ namespace PoWDevTools
         private static List<ActorController> _list = new List<ActorController>();
         private static int _index;
 
-        public static int Count { get { return _list.Count; } }
-        public static int Index { get { return _index; } }
         public static bool IsPlayer { get { return _index == 0 && Player != null && Current == Player; } }
 
         public static ActorController Player

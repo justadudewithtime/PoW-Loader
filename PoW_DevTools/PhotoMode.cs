@@ -147,12 +147,7 @@ namespace PoWDevTools
             foreach (Behaviour ui in _hiddenUi) if (ui != null) ui.enabled = true;
             _hiddenUi.Clear();
 
-            if (_camera != null)
-            {
-                _camera.transform.position = _savedCameraPosition;
-                _camera.transform.rotation = _savedCameraRotation;
-                _camera.fieldOfView = _savedFov;
-            }
+            ResetCamera();
             foreach (Behaviour b in _disabledCameraParts) if (b != null) b.enabled = true;
             _disabledCameraParts = new Behaviour[0];
 
