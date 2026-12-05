@@ -265,6 +265,9 @@ namespace ModAPI
                     return;
                 }
 
+                //Texture mods (ModResources\Textures) on the model's materials
+                TextureOverrides.Instance.ApplyTo(prefab);
+
                 foreach (UnityEngine.UI.Image childImage in prefab.GetComponentsInChildren<UnityEngine.UI.Image>(true))
                 {
                     //Only plain Images, subclasses manage their sprite themselves

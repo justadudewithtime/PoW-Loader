@@ -77,6 +77,11 @@ This repository leverages **BepInEx** as the underlying mod loader and includes 
 Additionally, the `EnglishPatch` plugin is included to support English translations. Place translated asset files into the `Mods/EnglishTranslate` folder, and the plugin will handle loading these resources and resolve display issues.
 
 ---
+### Texture Mods
+
+Every `.png` in `ModResources\Textures` (any sub folder, so each mod keeps its own folder) replaces the game texture of the same name: outfits, hair, weapons, accessories. To make one, export the textures of a character with the Dev Tools wardrobe (F8 > Colours > Export textures, written to `TextureDump`), paint over them keeping size and layout, save them with the same file name into `ModResources\Textures\<your mod>\` and press Reload texture mods.
+
+---
 ### Important Configuration Note for BepInEx
 
 When updating or replacing BepInEx, ensure you update the `BepInEx.cfg` file and replace the `[Preloader.Entrypoint]` section as follows:
