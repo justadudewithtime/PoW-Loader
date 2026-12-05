@@ -106,3 +106,15 @@ This adjustment ensures the entrypoint is set correctly, allowing all necessary 
 
 The Dependencies folder contains components from the games, Unity assemblies and compiled BepInEx and Harmony binaries required for plugins. All rights to these files belong to their respective copyright holders.
 I am aware that we should have contributor provide these files locally, however I am honestly too lazy to change this
+
+---
+### Dev Tools
+
+`PoW_DevTools` is a separate plugin for modders, not part of the English release. Build it and copy `Output\DevTools\BepInEx\plugins\PoW_DevTools.dll` into the game's `BepInEx\plugins`.
+
+| Key | Tool |
+|---|---|
+| F5 | The game's own cheating console, in English, with searchable ID lists and the developers' notes translated |
+| F6 | Animation browser: every animation clip, played on the player or a character nearby |
+| F7 | Photo mode: free camera, pause, turn the character, screenshots up to 4x into `PhotoMode` |
+| F8 | Wardrobe: hair, head, body, accessories and weapons, colours, texture export and reload |
