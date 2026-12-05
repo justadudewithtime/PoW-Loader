@@ -50,7 +50,7 @@ namespace EnglishPatch
         public static bool LayoutLog { get; private set; } = false;
 
         //Writes BepInEx/EnglishPatch_Diagnostics.log, what is installed and loaded and the controller input, to report problems on another PC
-        public static bool DiagnosticLog { get; private set; } = true;
+        public static bool DiagnosticLog { get; private set; } = false;
 
         //Values of the ChristmasTitle setting
         private const string ChristmasAuto = "Auto";
@@ -104,11 +104,11 @@ namespace EnglishPatch
             LayoutLog = Config.Bind("Debug", "LayoutLog", false,
                 "Write BepInEx/EnglishPatch_Layout.log: how the turn counter and the skill key numbers in combat were measured " +
                 "and moved. Only useful to report a text that is misplaced or missing. Restart the game after changing it.").Value;
-            DiagnosticLog = Config.Bind("Debug", "DiagnosticLog", true,
+            DiagnosticLog = Config.Bind("Debug", "DiagnosticLog", false,
                 "Write BepInEx/EnglishPatch_Diagnostics.log: versions and locations of the mod files, the translation folders, " +
-                "the fonts, and every game controller axis or button that moves. Send this file with a problem report, it shows " +
-                "what differs from another PC. Set it to false to stop writing it. Restart the game after changing it.").Value;
-            //Which build runs, in LogOutput.log, whatever the setting
+                "the fonts, and every game controller axis or button that moves. Turn it on to report a problem that happens on " +
+                "one PC and not another, and send the file with the report. Restart the game after changing it.").Value;
+            //Which build runs, in BepInEx's log (LogOutput.log once its disk logging is turned on), whatever the setting
             Logger.LogInfo("English Patch " + _VERSION + ", build " + Diagnostics.Build + ", diagnostic log " + (DiagnosticLog ? "on" : "off (DiagnosticLog in BepInEx/config/plugins.englishpatch.cfg)"));
             if (DiagnosticLog)
             {
