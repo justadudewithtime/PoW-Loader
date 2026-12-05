@@ -49,6 +49,24 @@ namespace EnglishPatch.Hooks
             }
         }
 
+        private static Font _MessageFont;
+        private static bool _MessageFontLoaded;
+
+        //Font for the messages popping up on screen in the game's own font, chosen in the config file (see EnglishPatch.MessageFontName).
+        //null when the setting is empty, those texts then keep the game's font.
+        public static Font MessageFont
+        {
+            get
+            {
+                if (!_MessageFontLoaded)
+                {
+                    _MessageFontLoaded = true;
+                    _MessageFont = string.IsNullOrEmpty(EnglishPatch.MessageFontName?.Trim()) ? null : LoadFont(EnglishPatch.MessageFontName);
+                }
+                return _MessageFont;
+            }
+        }
+
         private static Font _DialogueFont;
         private static bool _DialogueFontLoaded;
 
@@ -986,6 +1004,13 @@ namespace EnglishPatch.Hooks
         };
         private const int MinTitleSize = 14;
 
+        //Labels on a plate of their own, their letters are put in the middle of it (see PlateCenter)
+        private static readonly System.Collections.Generic.HashSet<string> _OnPlate = new System.Collections.Generic.HashSet<string>
+        {
+            //Relationship screen: Friendship, Send Gifts, Outings and the "Ability" tags
+            "General_Favorability", "SecondaryInterface0808", "SecondaryInterface0803", "SecondaryInterface0804", "SecondaryInterface0809",
+        };
+
         //Labels of _FitWidth whose translation has a size tag ("<size=26>Amount to Refine</size>"), it is removed so they can shrink
         private static readonly System.Collections.Generic.HashSet<string> _DropSizeTags = new System.Collections.Generic.HashSet<string>
         {
@@ -1073,6 +1098,10 @@ namespace EnglishPatch.Hooks
                     text.text = _SizeTags.Replace(text.text, "");
                 }
                 TextUtil.ShrinkToWidth(text, MinTitleSize, margin);
+            }
+            if (_OnPlate.Contains(___id))
+            {
+                PlateCenter.Run(text);
             }
 
             WgBattleRound_UpdateRound_Hook.LabelChanged(text);
@@ -1545,7 +1574,8 @@ namespace EnglishPatch.Hooks
 
     /*
      * The item Info box (and Effect box) on the character screen:
-     * Gear tab: the Info box reaches down to the bottom of the Effect box next to it, the texts shrink (down to 14) if they still do not fit.
+     * Gear tab: the Info box reaches down to the bottom of the Effect box next to it, its text is in the middle of the box,
+     * the texts shrink (down to 14) if they still do not fit.
      * Items tab (Gift, Books, Quest): nothing is below the Info box, every item gets the same taller box (see InfoBox.Grow).
      * Medicine tab: the Effect part moves down and gives up some height, the Info box takes that room (see InfoBox.Split).
      * WGPropsIntroduction is also used by popups (gear selection, gifts, battle items), the shop, forge, elixirs and battle status,
@@ -1584,6 +1614,12 @@ namespace EnglishPatch.Hooks
                 //The Info box always reaches down to the bottom of the Effect box next to it
                 InfoBox.SideMargins(info);
                 InfoBox.Grow(info, float.MaxValue, MinSize);
+                //That box is tall, a short Info sat alone at its top while the Effect next to it is in the middle of its box.
+                //The Info is in the middle of its box too, a long one still fills it.
+                if (info != null)
+                {
+                    info.alignment = (TextAnchor)((int)info.alignment % 3 + 3);
+                }
                 TextUtil.ShrinkToHeight(effect, MinSize);
             }
             else if (IsPanelOf<UIInventory>(__instance) && effect == null)
@@ -2422,27 +2458,16 @@ namespace EnglishPatch.Hooks
             level.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             RectTransform rect = level.rectTransform;
-            if (!_LevelOrigin.TryGetValue(rect, out Vector2 origin))
-            {
-                TextUtil.Prune(_LevelOrigin);
-                origin = rect.anchoredPosition;
-                _LevelOrigin[rect] = origin;
-            }
-            rect.anchoredPosition = origin;
+            Vector2 origin = InkLayout.AtOrigin(_LevelOrigin, rect);
 
             Image badge = UIBattle_SkillHotKeys_Hook.BadgeOf(level);
-            Vector3? ink = UIBattle_SkillHotKeys_Hook.InkCenter(level);
+            Vector3? ink = InkLayout.InkCenter(level);
             if (badge == null || ink == null || rect.parent == null)
             {
                 return;
             }
-            Vector3 shift = rect.parent.InverseTransformVector(UIBattle_SkillHotKeys_Hook.DrawnMiddle(badge) - ink.Value);
             //Within the diamond, a bigger move is a measure gone wrong
-            Vector2 size = badge.rectTransform.rect.size;
-            if (Mathf.Abs(shift.x) <= size.x && Mathf.Abs(shift.y) <= size.y)
-            {
-                rect.anchoredPosition = origin + new Vector2(shift.x, shift.y);
-            }
+            InkLayout.MoveInk(rect, origin, ink.Value, InkLayout.DrawnMiddle(badge), badge.rectTransform.rect.size, out _);
         }
 
         private const float SkillLevelScale = 0.8f;
@@ -2805,6 +2830,26 @@ namespace EnglishPatch.Hooks
         }
     }
 
+    /*
+     * The messages popping up on screen (items acquired or lost, money, party members, stats and skills increased, notebook):
+     * their texts written in the game's own font (Kaiu) get the MessageFont from the config file, if one is set.
+     * Done when the screen is made and for every message, in case it makes new rows.
+     */
+    [HarmonyPatch]
+    public class UIPromptMessage_MessageFont_Hook
+    {
+        public static System.Collections.Generic.IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(UIPromptMessage), "Awake");
+            yield return AccessTools.Method(typeof(UIPromptMessage), "AddPromptMessage");
+        }
+
+        public static void Postfix(UIPromptMessage __instance)
+        {
+            TextUtil.ReplaceGameFont(__instance, TextUtil.MessageFont);
+        }
+    }
+
     //The turn number of the battle screen kept the game's font, it gets the CombatFont directly every time the turn changes.
     //Turn 1 is shown before the first turn change, so also when the battle sets up its victory conditions.
     [HarmonyPatch]
@@ -2912,7 +2957,7 @@ namespace EnglishPatch.Hooks
             area.sizeDelta = origin[0];
             area.anchoredPosition = origin[1];
 
-            Rect? ink = Ink(text);
+            Rect? ink = InkLayout.InkRect(text);
             if (ink == null)
             {
                 return;
@@ -2934,7 +2979,7 @@ namespace EnglishPatch.Hooks
                 area.anchoredPosition -= new Vector2(0f, local * (1f - area.pivot.y) * area.localScale.y);
             }
 
-            float? shift = WGTalentItem_UpdateWidget_Hook.ShiftToCenter(text, area);
+            float? shift = InkLayout.ShiftToMiddle(text, area);
             if (shift != null && Mathf.Abs(shift.Value) < area.rect.height)
             {
                 rect.anchoredPosition += new Vector2(0f, shift.Value);
@@ -2995,8 +3040,8 @@ namespace EnglishPatch.Hooks
 
             Reset(number.rectTransform);
             Reset(label.rectTransform);
-            Rect? numberInk = Ink(number);
-            Rect? labelInk = Ink(label);
+            Rect? numberInk = InkLayout.InkRect(number);
+            Rect? labelInk = InkLayout.InkRect(label);
             float? numberBase = Baseline(number);
             float? labelBase = Baseline(label);
             if (numberInk == null || labelInk == null || numberBase == null || labelBase == null)
@@ -3182,27 +3227,6 @@ namespace EnglishPatch.Hooks
             RectTransform rect = text.rectTransform;
             Vector3 local = rect.parent.InverseTransformVector(world);
             rect.anchoredPosition += new Vector2(local.x, local.y);
-        }
-
-        //World box of the drawn letters
-        private static Rect? Ink(Text text)
-        {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            System.Collections.Generic.IList<UIVertex> verts = _Generator.verts;
-            if (verts.Count == 0 || text.pixelsPerUnit <= 0f)
-            {
-                return null;
-            }
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-            foreach (UIVertex vert in verts)
-            {
-                min = Vector2.Min(min, vert.position);
-                max = Vector2.Max(max, vert.position);
-            }
-            Vector3 a = rect.TransformPoint(min / text.pixelsPerUnit);
-            Vector3 b = rect.TransformPoint(max / text.pixelsPerUnit);
-            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
 
         //World height of the line the text is written on: the bottom of an "H" laid out like it
@@ -3892,23 +3916,15 @@ namespace EnglishPatch.Hooks
             }
         }
 
-        private static readonly TextGenerator _Generator = new TextGenerator();
-
         //World distance from the right edge of the tab's icon to the left of the name's drawn letters
         private static float? GapToIcon(Text text)
         {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            if (_Generator.vertexCount == 0 || text.pixelsPerUnit <= 0f)
+            float? left = InkLayout.InkLeft(text);
+            if (left == null)
             {
                 return null;
             }
-            float inkLeft = float.MaxValue;
-            foreach (UIVertex vert in _Generator.verts)
-            {
-                inkLeft = Mathf.Min(inkLeft, vert.position.x);
-            }
-            inkLeft = rect.TransformPoint(new Vector3(inkLeft / text.pixelsPerUnit, 0f, 0f)).x;
+            float inkLeft = left.Value;
 
             Image icon = IconOf(text, inkLeft);
             if (icon == null)
@@ -4043,6 +4059,107 @@ namespace EnglishPatch.Hooks
             }
 
             TextUtil.ShrinkToWidth(___item_name, 12);
+            PlateCenter.Run(___item_name);
+        }
+    }
+
+    /*
+     * Labels on a plate (relationship screen: Friendship, Send Gifts, Outings, the hobbies, the Ability tags): Unity puts
+     * the line of a text in the middle of its box, but the capitals of the English fonts are drawn low in that line, so
+     * the words sat on the bottom edge of their plate. The drawn letters are measured and moved to the middle of the
+     * plate behind them (the nearest image around the label, at most a few times as tall as the letters).
+     * Moved from where the label is in the prefab every time, nothing moves when no plate is found.
+     */
+    internal static class PlateCenter
+    {
+        private static readonly System.Collections.Generic.Dictionary<RectTransform, Vector2> _Origin = new System.Collections.Generic.Dictionary<RectTransform, Vector2>();
+        private const float MaxPlateHeight = 3.5f;
+
+        public static void Run(Text text)
+        {
+            if (text != null)
+            {
+                Replacer.Run(text, () => Place(text));
+            }
+        }
+
+        private static void Place(Text text)
+        {
+            if (text == null || !text.isActiveAndEnabled)
+            {
+                return;
+            }
+            RectTransform rect = text.rectTransform;
+            Vector2 origin = InkLayout.AtOrigin(_Origin, rect);
+            if (rect.parent == null || string.IsNullOrEmpty(text.text))
+            {
+                return;
+            }
+
+            //The plate is looked for around the drawn letters: a label box can be much bigger than its plate (the words at its bottom)
+            Vector3? ink = InkLayout.InkCenter(text);
+            Image plate = ink == null ? null : PlateOf(text, ink.Value);
+            if (LayoutLog.Enabled) LayoutLog.Once("plate " + text.GetInstanceID(), "Plate label '" + text.text + "': " + LayoutLog.Describe(text)
+                + ", plate " + (plate == null ? "not found" : "'" + plate.name + "' size " + LayoutLog.V(plate.rectTransform.rect.size))
+                + ", in " + Path(text.transform));
+            if (ink == null)
+            {
+                return;
+            }
+            //No plate of its own (the hobby plates are part of a bigger picture): the label's box is the size of the band
+            //it is drawn on, the letters go in the middle of the box
+            RectTransform target = plate != null ? plate.rectTransform : rect;
+            Vector3 middle = plate != null ? InkLayout.DrawnMiddle(plate) : rect.TransformPoint(rect.rect.center);
+            Vector3 plateSize = rect.parent.InverseTransformVector(target.TransformVector(target.rect.size));
+            //Within the plate, a bigger move is a measure gone wrong
+            InkLayout.MoveInk(rect, origin, ink.Value, middle, new Vector2(Mathf.Abs(plateSize.x) / 4f, Mathf.Abs(plateSize.y) / 2f), out _);
+        }
+
+        private static string Path(Transform t)
+        {
+            string path = t.name;
+            for (int i = 0; i < 3 && t.parent != null; i++)
+            {
+                t = t.parent;
+                path = t.name + "/" + path;
+            }
+            return path;
+        }
+
+        //The smallest image around the drawn letters, among the images of the label's parent and grandparent (not the label's own)
+        private static Image PlateOf(Text text, Vector3 middle)
+        {
+            Vector3[] corners = new Vector3[4];
+            float letters = Mathf.Abs(text.rectTransform.TransformVector(new Vector3(0f, text.fontSize, 0f)).y);
+            Transform root = text.transform.parent.parent ?? text.transform.parent;
+
+            Image best = null;
+            float bestArea = float.MaxValue;
+            foreach (Image image in root.GetComponentsInChildren<Image>())
+            {
+                Transform t = image.transform;
+                if (t == text.transform || t.IsChildOf(text.transform))
+                {
+                    continue;
+                }
+                if (!image.isActiveAndEnabled || image.sprite == null)
+                {
+                    continue;
+                }
+                image.rectTransform.GetWorldCorners(corners);
+                float width = corners[2].x - corners[0].x, height = corners[1].y - corners[0].y;
+                if (middle.x < corners[0].x || middle.x > corners[2].x || middle.y < corners[0].y || middle.y > corners[1].y
+                    || height < letters * 0.8f || height > letters * MaxPlateHeight)
+                {
+                    continue;
+                }
+                if (width * height < bestArea)
+                {
+                    best = image;
+                    bestArea = width * height;
+                }
+            }
+            return best;
         }
     }
 
@@ -4060,7 +4177,6 @@ namespace EnglishPatch.Hooks
 
         //Where each description is in the prefab, the items are reused for every character
         private static readonly System.Collections.Generic.Dictionary<RectTransform, Vector2> _Origin = new System.Collections.Generic.Dictionary<RectTransform, Vector2>();
-        private static readonly TextGenerator _Generator = new TextGenerator();
 
         public static void Postfix(WGTalentItem __instance)
         {
@@ -4308,7 +4424,7 @@ namespace EnglishPatch.Hooks
         private static void CenterInBox(Text text, RectTransform box)
         {
             ResetLayout(text);
-            float? shift = ShiftToCenter(text, box);
+            float? shift = InkLayout.ShiftToMiddle(text, box);
             if (shift != null)
             {
                 Shift(text, shift.Value);
@@ -4363,32 +4479,6 @@ namespace EnglishPatch.Hooks
         }
 
         private static readonly System.Collections.Generic.Dictionary<LayoutGroup, RectOffset> _Padding = new System.Collections.Generic.Dictionary<LayoutGroup, RectOffset>();
-
-        //How far up the text has to move (in the units of its parent) so its drawn letters are in the middle of the box
-        internal static float? ShiftToCenter(Text text, RectTransform box)
-        {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            System.Collections.Generic.IList<UIVertex> verts = _Generator.verts;
-            if (verts.Count == 0 || text.pixelsPerUnit <= 0f || rect.parent == null)
-            {
-                return null;
-            }
-
-            float bottom = float.MaxValue, top = float.MinValue;
-            foreach (UIVertex vert in verts)
-            {
-                bottom = Mathf.Min(bottom, vert.position.y);
-                top = Mathf.Max(top, vert.position.y);
-            }
-            float inkMiddle = rect.TransformPoint(new Vector3(0f, (bottom + top) / 2f / text.pixelsPerUnit, 0f)).y;
-
-            Vector3[] corners = new Vector3[4];
-            box.GetWorldCorners(corners);
-            float boxMiddle = (corners[0].y + corners[1].y) / 2f;
-
-            return rect.parent.InverseTransformVector(new Vector3(0f, boxMiddle - inkMiddle, 0f)).y;
-        }
     }
 
     /*
@@ -5496,20 +5586,12 @@ namespace EnglishPatch.Hooks
         //Widens left..right (world) with the drawn letters of a text, false when nothing is drawn
         private static bool InkX(Text text, ref float left, ref float right)
         {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            if (_Generator.vertexCount == 0 || text.pixelsPerUnit <= 0f)
+            if (!InkLayout.InkSpanX(text, out float inkLeft, out float inkRight))
             {
                 return false;
             }
-            float min = float.MaxValue, max = float.MinValue;
-            foreach (UIVertex vert in _Generator.verts)
-            {
-                min = Mathf.Min(min, vert.position.x);
-                max = Mathf.Max(max, vert.position.x);
-            }
-            left = Mathf.Min(left, rect.TransformPoint(new Vector3(min / text.pixelsPerUnit, 0f, 0f)).x);
-            right = Mathf.Max(right, rect.TransformPoint(new Vector3(max / text.pixelsPerUnit, 0f, 0f)).x);
+            left = Mathf.Min(left, inkLeft);
+            right = Mathf.Max(right, inkRight);
             return true;
         }
 
@@ -5627,6 +5709,151 @@ namespace EnglishPatch.Hooks
         }
     }
 
+    /*
+     * The drawn letters of a text. Unity puts the line of a text in the middle of its box, but the English fonts draw
+     * their capitals low in that line, so a text that must sit in the middle of something (a badge, a plate) is
+     * measured by what it draws and moved by that. Used by the combat key numbers, the skill levels, the labels on
+     * plates, the battle conditions and the save / load tab names.
+     */
+    internal static class InkLayout
+    {
+        //Made when first used, not when the hooks are set up
+        private static TextGenerator _Gen;
+        private static TextGenerator _Generator => _Gen ?? (_Gen = new TextGenerator());
+
+        //Box of the drawn letters in the text's own units, false when nothing is drawn
+        private static bool LocalInk(Text text, out Vector2 min, out Vector2 max)
+        {
+            min = new Vector2(float.MaxValue, float.MaxValue);
+            max = new Vector2(float.MinValue, float.MinValue);
+            RectTransform rect = text.rectTransform;
+            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
+            System.Collections.Generic.IList<UIVertex> verts = _Generator.verts;
+            if (verts.Count == 0 || text.pixelsPerUnit <= 0f)
+            {
+                return false;
+            }
+            foreach (UIVertex vert in verts)
+            {
+                min = Vector2.Min(min, vert.position);
+                max = Vector2.Max(max, vert.position);
+            }
+            min /= text.pixelsPerUnit;
+            max /= text.pixelsPerUnit;
+            return true;
+        }
+
+        //World middle of the drawn letters
+        internal static Vector3? InkCenter(Text text)
+        {
+            if (!LocalInk(text, out Vector2 min, out Vector2 max))
+            {
+                return null;
+            }
+            return text.rectTransform.TransformPoint((min + max) / 2f);
+        }
+
+        //World box of the drawn letters
+        internal static Rect? InkRect(Text text)
+        {
+            if (!LocalInk(text, out Vector2 min, out Vector2 max))
+            {
+                return null;
+            }
+            Vector3 a = text.rectTransform.TransformPoint(min);
+            Vector3 b = text.rectTransform.TransformPoint(max);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        }
+
+        //World x of the left of the drawn letters
+        internal static float? InkLeft(Text text)
+        {
+            if (!LocalInk(text, out Vector2 min, out _))
+            {
+                return null;
+            }
+            return text.rectTransform.TransformPoint(new Vector3(min.x, 0f, 0f)).x;
+        }
+
+        //World x of the left and right of the drawn letters, false when nothing is drawn
+        internal static bool InkSpanX(Text text, out float left, out float right)
+        {
+            left = right = 0f;
+            if (!LocalInk(text, out Vector2 min, out Vector2 max))
+            {
+                return false;
+            }
+            left = text.rectTransform.TransformPoint(new Vector3(min.x, 0f, 0f)).x;
+            right = text.rectTransform.TransformPoint(new Vector3(max.x, 0f, 0f)).x;
+            return true;
+        }
+
+        //How far up the text has to move (in the units of its parent) so its drawn letters are in the middle of the box
+        internal static float? ShiftToMiddle(Text text, RectTransform box)
+        {
+            RectTransform rect = text.rectTransform;
+            if (rect.parent == null || !LocalInk(text, out Vector2 min, out Vector2 max))
+            {
+                return null;
+            }
+            float inkMiddle = rect.TransformPoint(new Vector3(0f, (min.y + max.y) / 2f, 0f)).y;
+
+            Vector3[] corners = new Vector3[4];
+            box.GetWorldCorners(corners);
+            float boxMiddle = (corners[0].y + corners[1].y) / 2f;
+
+            return rect.parent.InverseTransformVector(new Vector3(0f, boxMiddle - inkMiddle, 0f)).y;
+        }
+
+        /*
+         * World middle of what the badge draws: an image can have a transparent margin around its picture (wider on one
+         * side), then the middle of its area is not the middle of the diamond seen. The margin is taken off when known.
+         */
+        internal static Vector3 DrawnMiddle(Image badge)
+        {
+            RectTransform rect = badge.rectTransform;
+            Rect area = rect.rect;
+            Sprite sprite = badge.sprite;
+            if (sprite != null && badge.type == Image.Type.Simple && !badge.preserveAspect && sprite.rect.width > 0f && sprite.rect.height > 0f)
+            {
+                Vector4 padding = UnityEngine.Sprites.DataUtility.GetPadding(sprite);
+                Vector2 size = sprite.rect.size;
+                area = Rect.MinMaxRect(area.xMin + area.width * padding.x / size.x, area.yMin + area.height * padding.y / size.y,
+                    area.xMax - area.width * padding.z / size.x, area.yMax - area.height * padding.w / size.y);
+            }
+            return rect.TransformPoint(area.center);
+        }
+
+        //Puts a text back where the prefab put it (kept the first time it is seen), before it is measured and moved again
+        internal static Vector2 AtOrigin(System.Collections.Generic.Dictionary<RectTransform, Vector2> origins, RectTransform rect)
+        {
+            if (!origins.TryGetValue(rect, out Vector2 origin))
+            {
+                TextUtil.Prune(origins);
+                origin = rect.anchoredPosition;
+                origins[rect] = origin;
+            }
+            rect.anchoredPosition = origin;
+            return origin;
+        }
+
+        /*
+         * Moves a text from its origin so the middle of its drawn letters (ink) is on middle, both world points.
+         * A move bigger than maxShift (in the parent's units, each way) is a measure gone wrong: the text stays at its
+         * origin. shift is the move asked for, the return value whether it was made.
+         */
+        internal static bool MoveInk(RectTransform rect, Vector2 origin, Vector3 ink, Vector3 middle, Vector2 maxShift, out Vector3 shift)
+        {
+            shift = rect.parent.InverseTransformVector(middle - ink);
+            if (Mathf.Abs(shift.x) > maxShift.x || Mathf.Abs(shift.y) > maxShift.y)
+            {
+                return false;
+            }
+            rect.anchoredPosition = origin + new Vector2(shift.x, shift.y);
+            return true;
+        }
+    }
+
     [HarmonyPatch]
     public class UIBattle_SkillHotKeys_Hook
     {
@@ -5635,9 +5862,6 @@ namespace EnglishPatch.Hooks
 
         private static readonly System.Collections.Generic.Dictionary<RectTransform, Vector2> _Origin = new System.Collections.Generic.Dictionary<RectTransform, Vector2>();
         private static readonly System.Collections.Generic.Dictionary<Image, float> _Alpha = new System.Collections.Generic.Dictionary<Image, float>();
-        //Made when first used, not when the hook is set up
-        private static TextGenerator _Gen;
-        private static TextGenerator _Generator => _Gen ?? (_Gen = new TextGenerator());
 
         //The numbers are shown again when the skill bar opens or changes, and when the keys are refreshed
         public static System.Collections.Generic.IEnumerable<MethodBase> TargetMethods()
@@ -5676,12 +5900,7 @@ namespace EnglishPatch.Hooks
                 text.horizontalOverflow = HorizontalWrapMode.Overflow;
 
                 RectTransform rect = text.rectTransform;
-                if (!_Origin.TryGetValue(rect, out Vector2 origin))
-                {
-                    origin = rect.anchoredPosition;
-                    _Origin[rect] = origin;
-                }
-                rect.anchoredPosition = origin;
+                Vector2 origin = InkLayout.AtOrigin(_Origin, rect);
 
                 Image badge = BadgeOf(text);
                 if (badge == null || rect.parent == null)
@@ -5697,44 +5916,20 @@ namespace EnglishPatch.Hooks
                 color.a = alpha * BadgeAlpha;
                 badge.color = color;
 
-                Vector3? ink = InkCenter(text);
+                Vector3? ink = InkLayout.InkCenter(text);
                 if (ink == null)
                 {
                     if (LayoutLog.Enabled) LayoutLog.Once("key " + text.GetInstanceID(), "Key number '" + text.text + "': nothing drawn when measured, " + LayoutLog.Describe(text));
                     continue;
                 }
-                Vector3 middle = DrawnMiddle(badge);
-                Vector3 shift = rect.parent.InverseTransformVector(middle - ink.Value);
+                Vector3 middle = InkLayout.DrawnMiddle(badge);
                 //The number is moved within its badge, a move bigger than the badge is a measure gone wrong
                 Vector2 badgeSize = badge.rectTransform.rect.size;
-                bool sane = Mathf.Abs(shift.x) <= badgeSize.x && Mathf.Abs(shift.y) <= badgeSize.y;
+                bool sane = InkLayout.MoveInk(rect, origin, ink.Value, middle, badgeSize, out Vector3 shift);
                 if (LayoutLog.Enabled) LayoutLog.Once("key " + text.GetInstanceID(), "Key number '" + text.text + "': " + LayoutLog.Describe(text)
                     + ", drawn middle " + LayoutLog.V(ink.Value) + ", badge '" + badge.name + "' size " + LayoutLog.V(badgeSize)
                     + " middle " + LayoutLog.V(middle) + ", move " + LayoutLog.V(shift) + (sane ? "" : " TOO BIG, not moved"));
-                if (sane)
-                {
-                    rect.anchoredPosition = origin + new Vector2(shift.x, shift.y);
-                }
             }
-        }
-
-        /*
-         * World middle of what the badge draws: an image can have a transparent margin around its picture (wider on one
-         * side), then the middle of its area is not the middle of the diamond seen. The margin is taken off when known.
-         */
-        internal static Vector3 DrawnMiddle(Image badge)
-        {
-            RectTransform rect = badge.rectTransform;
-            Rect area = rect.rect;
-            Sprite sprite = badge.sprite;
-            if (sprite != null && badge.type == Image.Type.Simple && !badge.preserveAspect && sprite.rect.width > 0f && sprite.rect.height > 0f)
-            {
-                Vector4 padding = UnityEngine.Sprites.DataUtility.GetPadding(sprite);
-                Vector2 size = sprite.rect.size;
-                area = Rect.MinMaxRect(area.xMin + area.width * padding.x / size.x, area.yMin + area.height * padding.y / size.y,
-                    area.xMax - area.width * padding.z / size.x, area.yMax - area.height * padding.w / size.y);
-            }
-            return rect.TransformPoint(area.center);
         }
 
         //The smallest image around the number, the number itself or one next to it, no more than a few times its size
@@ -5778,25 +5973,6 @@ namespace EnglishPatch.Hooks
                 }
             }
             return best;
-        }
-
-        //World middle of the drawn letters of a text
-        internal static Vector3? InkCenter(Text text)
-        {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            System.Collections.Generic.IList<UIVertex> verts = _Generator.verts;
-            if (verts.Count == 0 || text.pixelsPerUnit <= 0f)
-            {
-                return null;
-            }
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-            foreach (UIVertex vert in verts)
-            {
-                min = Vector2.Min(min, vert.position);
-                max = Vector2.Max(max, vert.position);
-            }
-            return rect.TransformPoint((min + max) / 2f / text.pixelsPerUnit);
         }
     }
 
@@ -6097,8 +6273,6 @@ namespace EnglishPatch.Hooks
         private static readonly AccessTools.FieldRef<WGScrollBtn, WGImage> _RemarkIcon = AccessTools.FieldRefAccess<WGScrollBtn, WGImage>("remarkIcon");
         private static readonly System.Collections.Generic.Dictionary<Text, int> _Size = new System.Collections.Generic.Dictionary<Text, int>();
         private static readonly System.Collections.Generic.Dictionary<RectTransform, Vector2> _Origin = new System.Collections.Generic.Dictionary<RectTransform, Vector2>();
-        private static TextGenerator _Gen;
-        private static TextGenerator _Generator => _Gen ?? (_Gen = new TextGenerator());
 
         public static void Postfix(WGCommissionScrollBtn __instance)
         {
@@ -6129,33 +6303,16 @@ namespace EnglishPatch.Hooks
             Vector3[] corners = new Vector3[4];
             ((RectTransform)iconWidget.transform).GetWorldCorners(corners);
             float limit = Mathf.Max(corners[0].x, corners[2].x) + Mathf.Abs(rect.TransformVector(new Vector3(IconGap, 0f, 0f)).x);
-            float? left = InkLeft(time);
+            float? left = InkLayout.InkLeft(time);
             while (left != null && left.Value < limit && time.fontSize > MinSize)
             {
                 time.fontSize--;
-                left = InkLeft(time);
+                left = InkLayout.InkLeft(time);
             }
             if (left != null && left.Value < limit)
             {
                 rect.anchoredPosition += new Vector2(rect.parent.InverseTransformVector(new Vector3(limit - left.Value, 0f, 0f)).x, 0f);
             }
-        }
-
-        //World x where the text's drawn letters start
-        private static float? InkLeft(Text text)
-        {
-            RectTransform rect = text.rectTransform;
-            _Generator.Populate(text.text, TextUtil.Measuring(text, rect.rect.size));
-            if (_Generator.vertexCount == 0 || text.pixelsPerUnit <= 0f)
-            {
-                return null;
-            }
-            float min = float.MaxValue;
-            foreach (UIVertex vert in _Generator.verts)
-            {
-                min = Mathf.Min(min, vert.position.x);
-            }
-            return rect.TransformPoint(new Vector3(min / text.pixelsPerUnit, 0f, 0f)).x;
         }
     }
 
